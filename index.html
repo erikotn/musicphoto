@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>1941x1294 Smart Cropper</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #0f172a; /* Slate 900 */
+            color: #f1f5f9;
+            font-family: system-ui, -apple-system, sans-serif;
+            overflow: hidden; /* App handles scrolling */
+            user-select: none;
+        }
+
+        .checkerboard {
+            background-color: #1e293b;
+            background-image: 
+                linear-gradient(45deg, #334155 25%, transparent 25%), 
+                linear-gradient(-45deg, #334155 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #334155 75%), 
+                linear-gradient(-45deg, transparent 75%, #334155 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+
+        /* Custom Range Slider */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #3b82f6;
+            margin-top: -6px;
+            cursor: pointer;
+            box-shadow: 0 0 0 2px #1e293b;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #475569;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen">
+
+    <!-- Top Bar -->
+    <header class="h-16 bg-slate-800 border-b border-slate-700 flex items-center justify-between px-6 z-20 shadow-md">
+        <div class="flex items-center gap-3">
+            <div class="bg-blue-600 p-2 rounded text-white">
+                <!-- Crop Icon -->
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/><path d="M15.2 16.9l-1.5-3.3-3.3 1.5 1.5 3.3z"/></svg>
+            </div>
+            <div>
+                <h1 class="font-bold text-lg leading-tight">Smart Crop</h1>
+                <div id="dimensionsDisplay" class="text-xs text-slate-400 font-mono">Waiting for image...</div>
+            </div>
+        </div>
+
+        <div class="flex gap-3">
+            <button id="resetBtn" class="hidden px-4 py-2 bg-red-900/30 text-red-400 hover:bg-red-900/50 border border-red-900 rounded text-sm font-medium transition">
+                Reset / Start Over
+            </button>
+            <button id="exportBtn" disabled class="px-6 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold rounded shadow transition flex items-center gap-2">
+                Export 1941x1294
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 relative checkerboard flex items-center justify-center overflow-hidden">
+        
+        <!-- Canvas Layer -->
+        <canvas id="appCanvas" class="max-w-full max-h-full shadow-2xl"></canvas>
+
+        <!-- Upload Overlay (Initial State) -->
+        <div id="uploadOverlay" class="absolute inset-0 bg-slate-900/90 z-10 flex flex-col items-center justify-center transition-all duration-300">
+            <div class="w-full max-w-md p-8 border-2 border-dashed border-slate-600 rounded-xl bg-slate-800/50 text-center hover:border-blue-500 hover:bg-slate-800 transition cursor-pointer" id="dropZone">
+                <div class="w-16 h-16 bg-slate-700 rounded-full flex items-center justify-center mx-auto mb-4 text-blue-400">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                </div>
+                <h2 class="text-xl font-semibold text-white mb-2">Upload Photo</h2>
+                <p class="text-slate-400 text-sm">Drag & drop or click to browse</p>
+                <p class="mt-4 text-xs text-slate-500">Supported: JPG, PNG, WEBP</p>
+            </div>
+            <input type="file" id="fileInput" accept="image/*" class="hidden">
+        </div>
+    </main>
+
+    <!-- Bottom Controls -->
+    <footer id="controlsFooter" class="bg-slate-800 border-t border-slate-700 p-4 z-20 transition-transform duration-300 translate-y-full">
+        <div class="max-w-5xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
+            
+            <!-- Zoom / Resize Control -->
+            <div class="flex-1 w-full">
+                <div class="flex justify-between text-xs text-slate-400 mb-1">
+                    <span>Crop Size (Zoom)</span>
+                    <span id="zoomValue">100%</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <svg class="text-slate-500" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                    <input type="range" id="sizeSlider" min="10" max="100" value="100" class="flex-1">
+                    <svg class="text-slate-500" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                </div>
+            </div>
+
+            <!-- Quality Control -->
+            <div class="w-full md:w-64 border-l border-slate-700 md:pl-6">
+                <div class="flex justify-between text-xs text-slate-400 mb-1">
+                    <span>Export Quality</span>
+                    <span id="qualityValue">85%</span>
+                </div>
+                <input type="range" id="qualitySlider" min="10" max="100" value="85">
+            </div>
+
+        </div>
+    </footer>
+
+    <script>
+        // --- Constants ---
+        const TARGET_W = 1941;
+        const TARGET_H = 1294;
+        const TARGET_RATIO = TARGET_W / TARGET_H;
+
+        // --- Elements ---
+        const canvas = document.getElementById('appCanvas');
+        const ctx = canvas.getContext('2d');
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const uploadOverlay = document.getElementById('uploadOverlay');
+        const controlsFooter = document.getElementById('controlsFooter');
+        const dimensionsDisplay = document.getElementById('dimensionsDisplay');
+        const resetBtn = document.getElementById('resetBtn');
+        const exportBtn = document.getElementById('exportBtn');
+        
+        const sizeSlider = document.getElementById('sizeSlider');
+        const zoomValue = document.getElementById('zoomValue');
+        const qualitySlider = document.getElementById('qualitySlider');
+        const qualityValue = document.getElementById('qualityValue');
+
+        // --- Application State ---
+        let state = {
+            image: null,
+            imgW: 0,
+            imgH: 0,
+            // The crop box relative to the IMAGE pixels
+            crop: { x: 0, y: 0, w: 0, h: 0 },
+            // Layout info for drawing
+            layout: { scale: 1, offsetX: 0, offsetY: 0 }
+        };
+
+        let interaction = {
+            isDragging: false,
+            isResizing: false, // For corner dragging (advanced, not implemented in this simple version, slider is used)
+            lastMouse: { x: 0, y: 0 }
+        };
+
+        // --- Event Listeners: Upload ---
+
+        dropZone.onclick = () => fileInput.click();
+        
+        fileInput.onchange = (e) => {
+            if (e.target.files[0]) handleFile(e.target.files[0]);
+        };
+
+        document.ondragover = (e) => e.preventDefault();
+        document.ondrop = (e) => {
+            e.preventDefault();
+            if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+        };
+
+        function handleFile(file) {
+            if (!file.type.startsWith('image/')) {
+                alert('Please upload an image file.');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                const img = new Image();
+                img.onload = () => initApp(img);
+                img.src = evt.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // --- Core Logic ---
+
+        function initApp(img) {
+            // Set State
+            state.image = img;
+            state.imgW = img.width;
+            state.imgH = img.height;
+
+            // UI Updates
+            dimensionsDisplay.textContent = `Original: ${state.imgW} x ${state.imgH} px`;
+            uploadOverlay.classList.add('opacity-0', 'pointer-events-none');
+            controlsFooter.classList.remove('translate-y-full');
+            resetBtn.classList.remove('hidden');
+            exportBtn.disabled = false;
+
+            // Calculate Initial Crop (Maximize within image)
+            initCropBox();
+
+            // Sizing Logic for Canvas
+            resizeCanvas();
+            draw();
+        }
+
+        function initCropBox() {
+            // Find largest rect with TARGET_RATIO that fits in image
+            let w = state.imgW;
+            let h = w / TARGET_RATIO;
+
+            if (h > state.imgH) {
+                h = state.imgH;
+                w = h * TARGET_RATIO;
+            }
+
+            // Center it
+            state.crop = {
+                w: w,
+                h: h,
+                x: (state.imgW - w) / 2,
+                y: (state.imgH - h) / 2
+            };
+
+            // Reset Slider to 100% (Largest fit)
+            sizeSlider.value = 100;
+            zoomValue.textContent = "100%";
+        }
+
+        function resizeCanvas() {
+            if (!state.image) return;
+
+            // Make canvas fill the main area (minus padding)
+            const main = document.querySelector('main');
+            canvas.width = main.clientWidth;
+            canvas.height = main.clientHeight;
+
+            // Calculate "Contain" Scale
+            const scaleX = canvas.width / state.imgW;
+            const scaleY = canvas.height / state.imgH;
+            state.layout.scale = Math.min(scaleX, scaleY) * 0.9; // 90% to leave some margin
+
+            // Center the image on canvas
+            const displayW = state.imgW * state.layout.scale;
+            const displayH = state.imgH * state.layout.scale;
+            
+            state.layout.offsetX = (canvas.width - displayW) / 2;
+            state.layout.offsetY = (canvas.height - displayH) / 2;
+
+            draw();
+        }
+
+        window.onresize = resizeCanvas;
+
+        // --- Drawing ---
+
+        function draw() {
+            if (!state.image) return;
+
+            // Clear
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const { scale, offsetX, offsetY } = state.layout;
+
+            // 1. Draw Image
+            ctx.drawImage(
+                state.image, 
+                0, 0, state.imgW, state.imgH,
+                offsetX, offsetY, state.imgW * scale, state.imgH * scale
+            );
+
+            // 2. Overlay (Darken non-cropped areas)
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            
+            // We use a "hollow rect" technique using paths
+            // Outer rectangle (Canvas)
+            ctx.beginPath();
+            ctx.rect(0, 0, canvas.width, canvas.height);
+            
+            // Inner rectangle (Crop Box mapped to screen coords)
+            const cropScreenX = offsetX + (state.crop.x * scale);
+            const cropScreenY = offsetY + (state.crop.y * scale);
+            const cropScreenW = state.crop.w * scale;
+            const cropScreenH = state.crop.h * scale;
+
+            // Cut the hole (counter-clockwise)
+            ctx.rect(cropScreenX + cropScreenW, cropScreenY, -cropScreenW, cropScreenH); 
+            ctx.fill();
+
+            // 3. Draw Crop Border
+            ctx.strokeStyle = '#3b82f6'; // Blue
+            ctx.lineWidth = 2;
+            ctx.strokeRect(cropScreenX, cropScreenY, cropScreenW, cropScreenH);
+
+            // 4. Grid Lines (Rule of Thirds)
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            // Vertical 1
+            ctx.moveTo(cropScreenX + cropScreenW/3, cropScreenY);
+            ctx.lineTo(cropScreenX + cropScreenW/3, cropScreenY + cropScreenH);
+            // Vertical 2
+            ctx.moveTo(cropScreenX + 2*cropScreenW/3, cropScreenY);
+            ctx.lineTo(cropScreenX + 2*cropScreenW/3, cropScreenY + cropScreenH);
+            // Horizontal 1
+            ctx.moveTo(cropScreenX, cropScreenY + cropScreenH/3);
+            ctx.lineTo(cropScreenX + cropScreenW, cropScreenY + cropScreenH/3);
+            // Horizontal 2
+            ctx.moveTo(cropScreenX, cropScreenY + 2*cropScreenH/3);
+            ctx.lineTo(cropScreenX + cropScreenW, cropScreenY + 2*cropScreenH/3);
+            ctx.stroke();
+
+            // 5. Handles (Optional visual cue)
+            ctx.fillStyle = '#fff';
+            const handleSize = 6;
+            ctx.fillRect(cropScreenX - handleSize/2, cropScreenY - handleSize/2, handleSize, handleSize);
+            ctx.fillRect(cropScreenX + cropScreenW - handleSize/2, cropScreenY + cropScreenH - handleSize/2, handleSize, handleSize);
+            ctx.fillRect(cropScreenX + cropScreenW - handleSize/2, cropScreenY - handleSize/2, handleSize, handleSize);
+            ctx.fillRect(cropScreenX - handleSize/2, cropScreenY + cropScreenH - handleSize/2, handleSize, handleSize);
+        }
+
+        // --- Interaction (Movement) ---
+
+        canvas.onmousedown = (e) => startInteraction(e.clientX, e.clientY);
+        canvas.ontouchstart = (e) => startInteraction(e.touches[0].clientX, e.touches[0].clientY);
+
+        function startInteraction(mx, my) {
+            if (!state.image) return;
+
+            // Check if inside crop box
+            const { scale, offsetX, offsetY } = state.layout;
+            const sx = offsetX + (state.crop.x * scale);
+            const sy = offsetY + (state.crop.y * scale);
+            const sw = state.crop.w * scale;
+            const sh = state.crop.h * scale;
+
+            // Simple box hit test
+            const rect = canvas.getBoundingClientRect();
+            const px = mx - rect.left;
+            const py = my - rect.top;
+
+            if (px >= sx && px <= sx + sw && py >= sy && py <= sy + sh) {
+                interaction.isDragging = true;
+                interaction.lastMouse = { x: px, y: py };
+                canvas.style.cursor = 'grabbing';
+            }
+        }
+
+        window.onmousemove = (e) => moveInteraction(e.clientX, e.clientY);
+        window.ontouchmove = (e) => moveInteraction(e.touches[0].clientX, e.touches[0].clientY);
+
+        function moveInteraction(mx, my) {
+            const rect = canvas.getBoundingClientRect();
+            const px = mx - rect.left;
+            const py = my - rect.top;
+
+            // Hover cursor update
+            if (!interaction.isDragging && state.image) {
+                 const { scale, offsetX, offsetY } = state.layout;
+                 const sx = offsetX + (state.crop.x * scale);
+                 const sy = offsetY + (state.crop.y * scale);
+                 const sw = state.crop.w * scale;
+                 const sh = state.crop.h * scale;
+                 
+                 if (px >= sx && px <= sx + sw && py >= sy && py <= sy + sh) {
+                     canvas.style.cursor = 'grab';
+                 } else {
+                     canvas.style.cursor = 'default';
+                 }
+                 return;
+            }
+
+            if (interaction.isDragging) {
+                const dx = px - interaction.lastMouse.x;
+                const dy = py - interaction.lastMouse.y;
+                interaction.lastMouse = { x: px, y: py };
+
+                // Convert screen delta to image delta
+                const imgDx = dx / state.layout.scale;
+                const imgDy = dy / state.layout.scale;
+
+                // Move crop
+                let newX = state.crop.x + imgDx;
+                let newY = state.crop.y + imgDy;
+
+                // Clamp to image bounds
+                newX = Math.max(0, Math.min(newX, state.imgW - state.crop.w));
+                newY = Math.max(0, Math.min(newY, state.imgH - state.crop.h));
+
+                state.crop.x = newX;
+                state.crop.y = newY;
+
+                draw();
+            }
+        }
+
+        window.onmouseup = endInteraction;
+        window.ontouchend = endInteraction;
+
+        function endInteraction() {
+            interaction.isDragging = false;
+            canvas.style.cursor = 'grab';
+        }
+
+        // --- Controls ---
+
+        sizeSlider.oninput = (e) => {
+            if (!state.image) return;
+            const pct = parseInt(e.target.value);
+            zoomValue.textContent = pct + "%";
+
+            // Determine max possible width based on aspect ratio limits
+            // The max width is limited by image width OR image height * ratio
+            let maxW = state.imgW;
+            if (maxW / TARGET_RATIO > state.imgH) {
+                maxW = state.imgH * TARGET_RATIO;
+            }
+
+            const newW = maxW * (pct / 100);
+            const newH = newW / TARGET_RATIO;
+
+            // Resize from center
+            const centerX = state.crop.x + state.crop.w / 2;
+            const centerY = state.crop.y + state.crop.h / 2;
+
+            let newX = centerX - newW / 2;
+            let newY = centerY - newH / 2;
+
+            // Clamp check (if centering pushes it out of bounds)
+            if (newX < 0) newX = 0;
+            if (newY < 0) newY = 0;
+            if (newX + newW > state.imgW) newX = state.imgW - newW;
+            if (newY + newH > state.imgH) newY = state.imgH - newH;
+
+            state.crop.x = newX;
+            state.crop.y = newY;
+            state.crop.w = newW;
+            state.crop.h = newH;
+
+            draw();
+        };
+
+        qualitySlider.oninput = (e) => {
+            qualityValue.textContent = e.target.value + "%";
+        };
+
+        // --- Export ---
+
+        exportBtn.onclick = () => {
+            if (!state.image) return;
+            
+            const originalText = exportBtn.innerText;
+            exportBtn.innerText = "Processing...";
+            exportBtn.disabled = true;
+
+            setTimeout(() => {
+                // 1. Create a canvas exactly 1941x1294
+                const offCanvas = document.createElement('canvas');
+                offCanvas.width = TARGET_W;
+                offCanvas.height = TARGET_H;
+                const offCtx = offCanvas.getContext('2d');
+
+                // 2. High Quality Scaling
+                offCtx.imageSmoothingEnabled = true;
+                offCtx.imageSmoothingQuality = 'high';
+
+                // 3. Draw the portion of the source image defined by state.crop
+                // into the full size of the export canvas
+                offCtx.drawImage(
+                    state.image,
+                    state.crop.x, state.crop.y, state.crop.w, state.crop.h, // Source (Crop)
+                    0, 0, TARGET_W, TARGET_H                                // Dest (Full export size)
+                );
+
+                // 4. Convert to Blob
+                const quality = parseInt(qualitySlider.value) / 100;
+                offCanvas.toBlob((blob) => {
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.download = `Crop_1941x1294_${Date.now()}.jpg`;
+                    link.href = url;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    URL.revokeObjectURL(url);
+
+                    // Reset Button
+                    exportBtn.innerText = originalText;
+                    exportBtn.disabled = false;
+                }, 'image/jpeg', quality);
+
+            }, 50); // Small delay to let UI update
+        };
+
+        // --- Reset ---
+
+        resetBtn.onclick = () => {
+            // Hard clean
+            state.image = null;
+            fileInput.value = '';
+            
+            // UI Reset
+            dimensionsDisplay.textContent = "Waiting for image...";
+            uploadOverlay.classList.remove('opacity-0', 'pointer-events-none');
+            controlsFooter.classList.add('translate-y-full');
+            resetBtn.classList.add('hidden');
+            exportBtn.disabled = true;
+            
+            // Clear Canvas
+            ctx.clearRect(0,0, canvas.width, canvas.height);
+        };
+
+    </script>
+</body>
+</html>
